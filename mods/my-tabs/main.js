@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, props } from "herdr";
+import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, props, appHome, readTextFile, watchFolder, checking } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -28,12 +28,36 @@ function label(tab, lead) {
 }
 
 export default class Tabs extends View {
-  init() {
+  init(_props, cx) {
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
+    this.todos = { space: undefined, open: 0 };
+    if (!checking()) this.watchTodos(cx);
+  }
+
+  // The Todos button's badge: unchecked items in the active space's list (mods/my-todos).
+  countTodos(cx) {
+    const space = this.todos.space;
+    if (!space) return;
+    cx.spawn(async (cx) => {
+      const text = await readTextFile(`${appHome().replace(/\\/g, "/")}/todos/${space}.md`).catch(() => null);
+      if (this.todos.space !== space) return;
+      const open = (text ?? "").split(/\r?\n/).filter(l => l.trim() && !/^\s*#/.test(l) && !/^\s*(?:[-*+]|\d+[.)])\s+\[[xX]\]/.test(l)
+        && l.replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[ \])?/, "").trim()).length;
+      if (open !== this.todos.open) { this.todos.open = open; cx.notify(); }
+    });
+  }
+
+  watchTodos(cx) {
+    cx.spawn(async (cx) => {
+      for (;;) {
+        try { await watchFolder(appHome()); } catch { await cx.sleep(3000); }
+        this.countTodos(cx);
+      }
+    });
   }
 
   // One tab per wheel notch. A touchpad or smooth-scrolling mouse sends many
@@ -87,9 +111,10 @@ export default class Tabs extends View {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     const space = spaces().find(p => p.active);
+    if (space && space.id !== this.todos.space) { this.todos = { space: space.id, open: 0 }; this.countTodos(cx); }
     const shown = space?.tabs ?? [];
     const active = shown.findIndex(tab => tab.active);
     const selected = shown[active]?.id;
@@ -135,17 +160,19 @@ export default class Tabs extends View {
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
     // Always both panels: the welcome screen can leave shared("workspace.panels") empty, which hid them.
-    const enabled = ["files", "changes"];
+    const enabled = ["files", "changes", "todos"];
     this.syncPanel(space, panel, body, enabled);
-    const panelButton = (id, label, icon) => {
+    const panelButton = (id, label, icon, badge = 0) => {
       const on = panel && !panel.hidden && body?.active === id;
-      return h_flex().id(`panel-${id}`).tooltip(`${label} panel`).size(26).flex_none().items_center().justify_center().rounded(6)
+      return h_flex().id(`panel-${id}`).tooltip(badge ? `${label} panel (${badge} open)` : `${label} panel`).size(26).flex_none().items_center().justify_center().rounded(6).relative().cursor_pointer()
         .bg(on ? t.raised : t.chrome).text_color(on ? t.foreground : t.dim)
         .hover(s => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", stop)
         .on_click(() => {
           if (on) run("layout.hide", { id: "panel" });
           else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
-        }).child(svg(icon).size(15));
+        }).child(svg(icon).size(15))
+        .when(badge > 0, el => el.child(div().absolute().top(1).right(0).h(12).min_w(12).px(3).rounded(6).flex().items_center().justify_center()
+          .bg(t.accent).text_color(t.accent_foreground).text_size(8.5).child(badge > 99 ? "99+" : String(badge))));
     };
     // The agent the "add agent" button starts: the last one opened (remembered).
     const agentPanes = panes().filter(p => p.program?.agent && p.program.key);
@@ -171,6 +198,7 @@ export default class Tabs extends View {
           .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }); }))))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/my-files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/my-changes/changes.svg")))
+            .when(enabled.includes("todos"), el => el.child(panelButton("todos", "Todos", "mods/my-todos/list-todo.svg", this.todos.open)))
       .child(button("add-machine", svg("mods/my-workspace-chrome/server.svg").size(15), () => run("mod.open", { name: "machine-add" }), "Add machine"))
       .child(button("settings", svg("mods/my-workspace-chrome/settings.svg").size(15), () => run("app.settings"), "Settings (Ctrl+,)"))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/my-tabs/win-min.svg").size(16) : "−", () => run("window.minimize"), "Minimize"))

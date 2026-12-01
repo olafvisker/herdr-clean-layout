@@ -185,7 +185,7 @@
                   },
                   "radius": 0,
                   "gap": 0,
-                  "lone": true
+                  "lone": false
                 }
               },
               "background": "background"
@@ -210,6 +210,13 @@
                       "type": "block",
                       "content": {
                         "mod": "my-changes"
+                      }
+                    },
+                    {
+                      "id": "todos",
+                      "type": "block",
+                      "content": {
+                        "mod": "my-todos"
                       }
                     }
                   ],
