@@ -176,7 +176,7 @@
                   },
                   "background": "background",
                   "border": {
-                    "width": 1,
+                    "width": 0,
                     "color": "border"
                   },
                   "focus": {
@@ -184,11 +184,11 @@
                     "color": "border"
                   },
                   "radius": 0,
-                  "gap": 0,
-                  "lone": false
+                  "gap": 1,
+                  "lone": true
                 }
               },
-              "background": "background"
+              "background": "border"
             },
             {
               "id": "panel",
