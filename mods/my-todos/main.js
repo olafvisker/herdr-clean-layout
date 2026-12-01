@@ -74,6 +74,18 @@ export default class Todos extends View {
     this.load(cx);
   }
 
+  // Empty rows exist only while typing: drop them once the cursor has gone elsewhere.
+  prune(cx) {
+    cx.spawn(async (cx) => {
+      await cx.sleep(50);
+      if (this.inside) return;
+      const before = this.items.length;
+      for (let i = this.items.length - 1; i >= 0; i--)
+        if (this.items[i].id !== this.focusedId && !this.items[i].state.value().trim()) this.remove(i);
+      if (this.items.length !== before) { this.save(cx); cx.notify(); }
+    });
+  }
+
   snapshot() { return this.items.map(i => ({ done: i.done, text: i.state.value() })); }
 
   makeItem(text, done = false) {
@@ -82,15 +94,8 @@ export default class Todos extends View {
     state.on("focus", (_e, cx) => { this.focusedId = item.id; cx.notify(); });
     state.on("blur", (_e, cx) => {
       if (this.focusedId === item.id) this.focusedId = null;
-      // Empty rows exist only while typing: drop them once the cursor has gone elsewhere.
-      cx.spawn(async (cx) => {
-        await cx.sleep(50);
-        const before = this.items.length;
-        for (let i = this.items.length - 1; i >= 0; i--)
-          if (this.items[i].id !== this.focusedId && !this.items[i].state.value().trim()) this.remove(i);
-        if (this.items.length !== before) this.save(cx);
-        cx.notify();
-      });
+      // A click inside the panel lands somewhere that may refocus a row: tidy up only when leaving it.
+      if (!this.inside) this.prune(cx);
       cx.notify();
     });
     state.on("change", (_e, cx) => this.save(cx));
@@ -378,6 +383,7 @@ export default class Todos extends View {
     return v_flex().id("todos").size_full().min_h(0).overflow_hidden().bg(t.background).border_l(1).border_color(t.border)
       .text_color(t.foreground).text_size(13).track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
+      .on_hover((h, cx) => { this.inside = h; if (!h && this.focusedId === null) this.prune(cx); })
       .on_window_mouse_move((e, cx) => this.dragMove(e, cx))
       .on_window_mouse_up("left", (_e, cx) => this.dragEnd(cx))
       .child(h_flex().h(30).flex_none().pl(12).pr(6).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
@@ -385,7 +391,7 @@ export default class Todos extends View {
         .child(div().px(5).py(1).rounded(4).bg(t.raised).text_size(10).text_color(t.muted).child(`${open} open`))
         .child(div().flex_1())
         .when(done > 0, el => el.child(button("clear-done", `Clear ${done} done`, "Remove checked todos", cx => this.clearDone(cx))))
-        .child(button("add", icon("plus").size(14), "New todo (Enter)", cx => this.addAtEnd(cx))))
+        .child(button("add", icon("plus").size(14), "New todo (Enter)", cx => this.addAtEnd(cx)).w(22).px(0)))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("todo-list").absolute().inset_0().overflow_y_scroll().track_scroll(this.scroll).p(6)
           .children(this.items.map(item => this.row(item, t)))
