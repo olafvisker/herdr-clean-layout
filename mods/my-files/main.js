@@ -1,7 +1,7 @@
 // A lazy file browser for the focused pane's folder, with bounded read-only previews.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, shared } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, shared, run } from "herdr";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -317,7 +317,7 @@ export default class Files extends View {
     const t = theme();
     const font = this.code ? settings() : null;
     return v_flex().id("files").size_full().min_h(0).overflow_hidden().bg(t.background).border_l(1).border_color(t.border).text_color(t.foreground).text_size(12.5)
-      .child(h_flex().h(30).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).bg(t.background).text_size(12)
+      .child(h_flex().h(30).flex_none().pl(12).pr(6).gap(8).items_center().border_b(1).border_color(t.border).bg(t.background).text_size(12)
         .when(Boolean(this.file), el => el.child(div().id("files-back").size(24).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer().text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip("Back to files")
           .on_click((_e, cx) => { this.show(null); cx.notify(); }).child(svg("mods/my-files/chevron-left.svg").size(14))))
         .when(!this.file, el => el.child(div().text_color(t.foreground).child("Files"))
@@ -327,7 +327,8 @@ export default class Files extends View {
           .bg(this.wrap ? t.raised : t.background).text_color(this.wrap ? t.foreground : t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
           .tooltip(this.wrap ? "Turn off text wrapping" : "Wrap long lines")
           .on_click((_e, cx) => { this.wrap = !this.wrap; localStorage.setItem("wrap", this.wrap ? "1" : "0"); this.code.set_soft_wrap(this.wrap); cx.notify(); })
-          .child(svg("mods/my-files/wrap.svg").size(14)))))
+          .child(svg("mods/my-files/wrap.svg").size(14))))
+        .child(div().id("panel-close").size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip("Close panel").on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => run("layout.hide", { id: "panel" })).child(svg("mods/pane/close.svg").size(12))))
       .when(!this.file, el => el.child(v_flex().id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().p(6).children(this.rows("", 0, [], t))
         .when(Boolean(this.error) || !this.entries.get("")?.length, el => el.child(div().p(8).text_size(12).text_color(t.dim).child(this.error || (this.loading ? "Loading files…" : this.root ? "No files" : "No folder"))))
         .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total")))))

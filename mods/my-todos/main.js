@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, Scrollbar } from "gpui-base";
-import { theme, settings, spaces, appHome, readTextFile, writeTextFile, watchFolder, checking } from "herdr";
+import { theme, settings, spaces, run, appHome, readTextFile, writeTextFile, watchFolder, checking } from "herdr";
 
 // A todo list that types like a text editor. It lives in a plain Markdown file
 // (`- [ ] task` / `- [x] task`), so agents and editors can change it too; the
@@ -391,7 +391,8 @@ export default class Todos extends View {
         .child(div().px(5).py(1).rounded(4).bg(t.raised).text_size(10).text_color(t.muted).child(`${open} open`))
         .child(div().flex_1())
         .when(done > 0, el => el.child(button("clear-done", `Clear ${done} done`, "Remove checked todos", cx => this.clearDone(cx))))
-        .child(button("add", icon("plus").size(14), "New todo (Enter)", cx => this.addAtEnd(cx)).w(22).px(0)))
+        .child(button("add", icon("plus").size(14), "New todo (Enter)", cx => this.addAtEnd(cx)).w(22).px(0))
+        .child(button("panel-close", icon("x").size(12), "Close panel", () => run("layout.hide", { id: "panel" })).w(22).px(0)))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("todo-list").absolute().inset_0().overflow_y_scroll().track_scroll(this.scroll).p(6)
           .children(this.items.map(item => this.row(item, t)))
