@@ -350,7 +350,7 @@ export default class Todos extends View {
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => this.toggle(item, cx))
         .when(item.done, el => el.child(icon("check").size(12).text_color(t.accent_foreground))))
-      .child(div().id(`text-${item.id}`).flex_1().min_w(0).h_full().flex().items_center().cursor_text()
+      .child(div().id(`text-${item.id}`).flex_1().min_w(0).h_full().pt(2).flex().items_center().cursor_text()
         .on_click(() => { if (!focused) item.state.focus(); })
         .child(Input.new(item.state).w_full().text_size(13).text_color(item.done ? t.dim : t.foreground).when(item.done, el => el.line_through())))
       .child(div().id(`remove-${item.id}`).size(20).flex_none().flex().items_center().justify_center().rounded(4)
