@@ -105,7 +105,7 @@ export default class Todos extends View {
   snapshot() { return this.items.map(i => ({ section: i.section, done: i.done, text: i.state.value() })); }
 
   makeItem(text, done = false, section = false) {
-    const state = InputState.new({ value: text, placeholder: section ? "Section" : "New todo" });
+    const state = InputState.new({ value: text, placeholder: "New todo" });
     const item = { id: ++this.seq, done: section ? false : done, section, state };
     state.on("focus", (_e, cx) => { this.focusedId = item.id; cx.notify(); });
     state.on("blur", (_e, cx) => {
@@ -117,6 +117,8 @@ export default class Todos extends View {
     state.on("change", (_e, cx) => {
       // Typing "# " at the start of a todo makes it a section, as in Markdown.
       const value = state.value(), mark = /^#{1,6} /.exec(value);
+      // A header with all its text deleted is a plain (empty) line again.
+      if (item.section && !value) { item.section = false; cx.notify(); }
       if (mark && !item.section) {
         const at = Math.max(0, state.selected_range().start - mark[0].length);
         item.section = true;
