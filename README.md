@@ -22,7 +22,9 @@ A minimal, dark layout for [Herdr](https://herdr.dev). Panes fill the whole wind
 - **Todos panel** (`my-todos`, the checklist button in the top bar): a todo list per space that types like a text editor. The button shows how many todos are still open.
   - Click the empty space or **+** to add a todo. **Enter** starts a new one (or splits the line at the cursor), **Backspace** at the start of a line joins it to the one above, and **↑/↓** move between lines.
   - **Ctrl+Enter** or the checkbox checks it off, **Alt+↑/↓** or the grip moves it, **Ctrl+Shift+K** or **×** removes it, and **Clear done** removes everything that's checked.
-  - Each space's list is a plain Markdown file, `~/.config/herdr-app/todos/<space id>.md`, with lines like `- [ ] task` and `- [x] done`. The first line names the space and its folder. Edit it with anything, including your agents (`herdr-app ls` shows the space ids). The panel picks up changes right away.
+  - Type `# ` at the start of a line to turn it into a section header; **Backspace** at the start of a header turns it back into a todo.
+  - Each space's list is a plain Markdown file, `~/.config/herdr-app/todos/<space id>.md`, with lines like `- [ ] task`, `- [x] done` and `## Section`. The first line names the space and its folder. Edit it with anything; the panel picks up changes right away.
+  - Agents get the `herdr-todos` skill (in `skills/`): it tells them about the list and ships `todos.mjs`, a small Node script that finds the space the agent's terminal is in and lists, adds, checks, edits and removes todos (`node todos.mjs list`, `add "text" --section Bugs`, `done 2`, …).
 - **Tooltips with hotkeys** on every icon button.
 - **Settings and Add machine** live in the top bar next to the window buttons. The window close button turns red on hover.
 - No status bar, and a bit of breathing room between the items in the spaces and agents lists.
@@ -38,6 +40,7 @@ Herdr's interface is just files, so installing is copying folders.
    You should end up with `layouts/Clean.json`, `themes/clean-dark.json` and the `mods/my-*` folders next to your existing files. Nothing is overwritten unless you already have files with those names.
 2. Merge `keys.json` into your own (it binds `ctrl-w` to `pane.close`).
 3. Switch to it: press `Ctrl+Shift+L` to cycle layouts, or pick **Clean** in Settings.
+4. Optional, so agents can use the todo list: copy `skills/herdr-todos` to `~/.agents/skills/herdr-todos` (or wherever your agents load skills from). It needs Node.
 
 Herdr applies changes live, so no restart is needed.
 

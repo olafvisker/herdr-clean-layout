@@ -3,28 +3,44 @@ import { v_flex, h_flex, InputState, Input, ScrollHandle, Scrollbar } from "gpui
 import { theme, settings, spaces, run, appHome, readTextFile, writeTextFile, watchFolder, checking } from "herdr";
 
 // A todo list that types like a text editor. It lives in a plain Markdown file
-// (`- [ ] task` / `- [x] task`), so agents and editors can change it too; the
-// panel follows edits to the file live.
+// (`- [ ] task` / `- [x] task`, `## Section`), so agents and editors can change
+// it too; the panel follows edits to the file live.
 const ROW = 30;
 const icon = (name) => svg(`mods/my-todos/${name}.svg`);
 const TASK = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\](?:\s+(.*))?$/;
 const BULLET = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
+const HEADING = /^\s*(#{1,6})(?:\s+(.*))?$/;
 
-// Every non-empty line is a todo; headings and blank lines are skipped.
+// Every non-empty line is a todo and every heading a section, except a
+// level-1 heading on the first line: that's the file's title.
 function parse(text) {
   const items = [];
+  let first = true;
   for (const line of (text ?? "").split(/\r?\n/)) {
-    if (!line.trim() || /^\s*#/.test(line)) continue;
+    if (!line.trim()) continue;
+    const heading = HEADING.exec(line);
+    if (heading) {
+      if (heading[2]?.trim() && !(first && heading[1].length === 1)) items.push({ section: true, done: false, text: heading[2].trim() });
+      first = false;
+      continue;
+    }
+    first = false;
     const task = TASK.exec(line);
-    if (task) { items.push({ done: task[1] !== " ", text: (task[2] ?? "").trim() }); continue; }
+    if (task) { items.push({ section: false, done: task[1] !== " ", text: (task[2] ?? "").trim() }); continue; }
     const bullet = BULLET.exec(line);
-    items.push({ done: false, text: (bullet ? bullet[1] : line).trim() });
+    items.push({ section: false, done: false, text: (bullet ? bullet[1] : line).trim() });
   }
   return items;
 }
 
 function serialize(items, title) {
-  const lines = items.filter(i => i.text.trim()).map(i => `- [${i.done ? "x" : " "}] ${i.text.trim()}`);
+  const lines = [];
+  for (const item of items) {
+    const text = item.text.trim();
+    if (!text) continue;
+    if (item.section) { if (lines.length) lines.push(""); lines.push(`## ${text}`); }
+    else lines.push(`- [${item.done ? "x" : " "}] ${text}`);
+  }
   return lines.length ? `${title ? `# ${title}\n\n` : ""}${lines.join("\n")}\n` : "";
 }
 
@@ -86,11 +102,11 @@ export default class Todos extends View {
     });
   }
 
-  snapshot() { return this.items.map(i => ({ done: i.done, text: i.state.value() })); }
+  snapshot() { return this.items.map(i => ({ section: i.section, done: i.done, text: i.state.value() })); }
 
-  makeItem(text, done = false) {
-    const state = InputState.new({ value: text, placeholder: "New todo" });
-    const item = { id: ++this.seq, done, state };
+  makeItem(text, done = false, section = false) {
+    const state = InputState.new({ value: text, placeholder: section ? "Section" : "New todo" });
+    const item = { id: ++this.seq, done: section ? false : done, section, state };
     state.on("focus", (_e, cx) => { this.focusedId = item.id; cx.notify(); });
     state.on("blur", (_e, cx) => {
       if (this.focusedId === item.id) this.focusedId = null;
@@ -98,7 +114,19 @@ export default class Todos extends View {
       if (!this.inside) this.prune(cx);
       cx.notify();
     });
-    state.on("change", (_e, cx) => this.save(cx));
+    state.on("change", (_e, cx) => {
+      // Typing "# " at the start of a todo makes it a section, as in Markdown.
+      const value = state.value(), mark = /^#{1,6} /.exec(value);
+      if (mark && !item.section) {
+        const at = Math.max(0, state.selected_range().start - mark[0].length);
+        item.section = true;
+        item.done = false;
+        state.set_value(value.slice(mark[0].length));
+        state.set_selected_range({ start: at, end: at });
+        cx.notify();
+      }
+      this.save(cx);
+    });
     state.on("submit", (e, cx) => this.enter(item, Boolean(e?.secondary), cx));
     return item;
   }
@@ -110,7 +138,7 @@ export default class Todos extends View {
     this.enterAt = now;
     const i = this.index(item.id);
     if (i < 0) return;
-    if (secondary) item.done = !item.done;
+    if (secondary) { if (!item.section) item.done = !item.done; }
     else {
       const text = item.state.value(), sel = item.state.selected_range();
       // At the start of a row, open one above and keep the row (and its check) intact.
@@ -131,10 +159,11 @@ export default class Todos extends View {
     const focused = this.items.find(i => i.id === this.focusedId);
     const next = parsed.map((p, i) => {
       const at = pool[i]?.state.value() === p.text ? i : pool.findIndex(o => o?.state.value() === p.text);
-      if (at < 0) return this.makeItem(p.text, p.done);
+      if (at < 0) return this.makeItem(p.text, p.done, p.section);
       const item = pool[at];
       pool[at] = null;
       item.done = p.done;
+      item.section = p.section;
       return item;
     });
     // A fresh empty row isn't in the file yet: keep it where it was.
@@ -207,7 +236,7 @@ export default class Todos extends View {
             if (this.list !== list) continue;
             const before = new Set(parse(list.disk).map(i => i.text));
             const mine = new Set(this.snapshot().map(i => i.text));
-            for (const p of parse(now)) if (!before.has(p.text) && !mine.has(p.text)) this.items.push(this.makeItem(p.text, p.done));
+            for (const p of parse(now)) if (!before.has(p.text) && !mine.has(p.text)) this.items.push(this.makeItem(p.text, p.done, p.section));
             const merged = serialize(this.snapshot(), list.title);
             try { await writeTextFile(list.path, merged, now); list.disk = merged; this.error = null; }
             catch (e) { this.error = `Cannot save ${list.path}: ${e}`; }
@@ -256,10 +285,10 @@ export default class Todos extends View {
     cx.notify();
   }
 
-  toggle(item, cx) { item.done = !item.done; this.save(cx, 0); cx.notify(); }
+  toggle(item, cx) { if (item.section) return; item.done = !item.done; this.save(cx, 0); cx.notify(); }
 
   clearDone(cx) {
-    for (let i = this.items.length - 1; i >= 0; i--) if (this.items[i].done) this.remove(i);
+    for (let i = this.items.length - 1; i >= 0; i--) if (this.items[i].done && !this.items[i].section) this.remove(i);
     this.save(cx, 0);
     cx.notify();
   }
@@ -276,6 +305,8 @@ export default class Todos extends View {
         return;
       case "backspace": {
         if (!caret || sel.start > 0) return;
+        // At the start of a section, Backspace makes it a todo again.
+        if (item.section) { item.section = false; break; }
         if (i === 0) {
           if (text || this.items.length === 1) return;
           this.remove(0); this.focusAt(0, 0); break;
@@ -348,16 +379,19 @@ export default class Todos extends View {
         .tooltip("Drag to reorder (Alt+Up/Down)")
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.drag = { id: item.id, y: e.position.y }; cx.notify(); })
         .child(icon("grip").size(13).text_color(shown ? t.dim : hidden)))
-      .child(div().id(`check-${item.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
+      .when(!item.section, el => el.child(div().id(`check-${item.id}`).size(16).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
         .border_1().border_color(item.done ? t.accent : t.input).bg(item.done ? t.accent : hidden)
         .hover(s => s.border_color(t.accent))
         .tooltip("Done (Ctrl+Enter)")
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => this.toggle(item, cx))
-        .when(item.done, el => el.child(icon("check").size(12).text_color(t.accent_foreground))))
+        .when(item.done, el => el.child(icon("check").size(12).text_color(t.accent_foreground)))))
       .child(div().id(`text-${item.id}`).flex_1().min_w(0).h_full().pt(2).flex().items_center().cursor_text()
+        .when(item.section, el => el.font_semibold())
         .on_click(() => { if (!focused) item.state.focus(); })
-        .child(Input.new(item.state).w_full().text_size(13).text_color(item.done ? t.dim : t.foreground).when(item.done, el => el.line_through())))
+        .child(Input.new(item.state).w_full().text_size(item.section ? 12 : 13)
+          .text_color(item.section ? t.foreground : item.done ? t.dim : t.foreground)
+          .when(item.done && !item.section, el => el.line_through())))
       .child(div().id(`remove-${item.id}`).size(20).flex_none().flex().items_center().justify_center().rounded(4)
         .when(shown, el => el.cursor_pointer().hover(s => s.bg(t.hover)))
         .tooltip("Remove (Ctrl+Shift+K)")
@@ -375,8 +409,8 @@ export default class Todos extends View {
   render(cx) {
     this.sync(cx);
     const t = theme();
-    const open = this.items.filter(i => !i.done && i.state.value().trim()).length;
-    const done = this.items.filter(i => i.done).length;
+    const open = this.items.filter(i => !i.section && !i.done && i.state.value().trim()).length;
+    const done = this.items.filter(i => !i.section && i.done).length;
     const button = (id, child, tip, action) => h_flex().id(id).h(22).px(6).flex_none().items_center().justify_center().rounded(5).text_size(11.5)
       .text_color(t.dim).cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip(tip)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => action(cx)).child(child);
@@ -406,6 +440,6 @@ export default class Todos extends View {
         .child(Scrollbar.vertical("todo-list").absolute().inset_0()))
       .when(Boolean(this.error), el => el.child(div().px(12).py(6).text_size(11).text_color(t.ansi1).child(this.error)))
       .child(div().flex_none().px(12).py(6).border_t(1).border_color(t.border).text_size(10.5).text_color(t.dim).truncate()
-        .child("Enter new · Ctrl+Enter check · Alt+↑↓ move · Ctrl+Shift+K delete"));
+        .child("Enter new · Ctrl+Enter check · # section · Alt+↑↓ move · Ctrl+Shift+K delete"));
   }
 }
